@@ -302,6 +302,9 @@ static bool DeregisterForEvent(const char *evtName)
 
 void Discord_Initialize(const char *applicationId, DiscordEventHandlers *handlers, bool autoRegister, const char *optionalSteamId)
 {
+	if (Connection || IoThread != nullptr)
+		return;
+
 	IoThread = new (std::nothrow) IoThreadHolder();
 
 	if (IoThread == nullptr)
@@ -322,9 +325,6 @@ void Discord_Initialize(const char *applicationId, DiscordEventHandlers *handler
 
 		Handlers = {};
 	}
-
-	if (Connection)
-		return;
 
 	Connection = RpcConnection::Create(applicationId);
 
@@ -387,7 +387,10 @@ void Discord_Shutdown(void)
 	Connection->onConnect = nullptr;
 	Connection->onDisconnect = nullptr;
 
-	Handlers = {};
+	{
+		std::lock_guard<std::mutex> guard(HandlerMutex);
+		Handlers = {};
+	}
 
 	QueuedPresence.length = 0;
 	UpdatePresence.exchange(false);
@@ -439,22 +442,25 @@ void Discord_RunCallbacks(void)
 	if (!Connection)
 		return;
 
+	DiscordEventHandlers handlers{};
+
+	{
+		std::lock_guard<std::mutex> guard(HandlerMutex);
+		handlers = Handlers;
+	}
+
 	bool wasDisconnected = WasJustDisconnected.exchange(false);
 	bool isConnected = Connection->IsOpen();
 
 	if (isConnected && wasDisconnected)
 	{
-		std::lock_guard<std::mutex> guard(HandlerMutex);
-
-		if (Handlers.disconnected)
-			Handlers.disconnected(LastDisconnectErrorCode, LastDisconnectErrorMessage);
+		if (handlers.disconnected)
+			handlers.disconnected(LastDisconnectErrorCode, LastDisconnectErrorMessage);
 	}
 
 	if (WasJustConnected.exchange(false))
 	{
-		std::lock_guard<std::mutex> guard(HandlerMutex);
-
-		if (Handlers.ready)
+		if (handlers.ready)
 		{
 			DiscordUser du{connectedUser.userId,
 				       connectedUser.username,
@@ -464,53 +470,43 @@ void Discord_RunCallbacks(void)
 				       connectedUser.premiumType,
 				       connectedUser.bot};
 
-			Handlers.ready(&du);
+			handlers.ready(&du);
 		}
 	}
 
 	if (GotErrorMessage.exchange(false))
 	{
-		std::lock_guard<std::mutex> guard(HandlerMutex);
-
-		if (Handlers.errored)
-			Handlers.errored(LastErrorCode, LastErrorMessage);
+		if (handlers.errored)
+			handlers.errored(LastErrorCode, LastErrorMessage);
 	}
 
 	if (WasJoinGame.exchange(false))
 	{
-		std::lock_guard<std::mutex> guard(HandlerMutex);
-
-		if (Handlers.joinGame)
-			Handlers.joinGame(JoinGameSecret);
+		if (handlers.joinGame)
+			handlers.joinGame(JoinGameSecret);
 	}
 
 	if (WasSpectateGame.exchange(false))
 	{
-		std::lock_guard<std::mutex> guard(HandlerMutex);
-
-		if (Handlers.spectateGame)
-			Handlers.spectateGame(SpectateGameSecret);
+		if (handlers.spectateGame)
+			handlers.spectateGame(SpectateGameSecret);
 	}
 
 	while (JoinAskQueue.HavePendingSends())
 	{
 		auto req = JoinAskQueue.GetNextSendMessage();
 
+		if (handlers.joinRequest)
 		{
-			std::lock_guard<std::mutex> guard(HandlerMutex);
+			DiscordUser du{req->userId,
+				       req->username,
+				       req->globalName,
+				       req->discriminator,
+				       req->avatar,
+				       req->premiumType,
+				       req->bot};
 
-			if (Handlers.joinRequest)
-			{
-				DiscordUser du{req->userId,
-					       req->username,
-					       req->globalName,
-					       req->discriminator,
-					       req->avatar,
-					       req->premiumType,
-					       req->bot};
-
-				Handlers.joinRequest(&du);
-			}
+			handlers.joinRequest(&du);
 		}
 
 		JoinAskQueue.CommitSend();
@@ -518,10 +514,8 @@ void Discord_RunCallbacks(void)
 
 	if (!isConnected && wasDisconnected)
 	{
-		std::lock_guard<std::mutex> guard(HandlerMutex);
-
-		if (Handlers.disconnected)
-			Handlers.disconnected(LastDisconnectErrorCode, LastDisconnectErrorMessage);
+		if (handlers.disconnected)
+			handlers.disconnected(LastDisconnectErrorCode, LastDisconnectErrorMessage);
 	}
 }
 

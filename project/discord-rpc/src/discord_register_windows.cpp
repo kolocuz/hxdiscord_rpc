@@ -54,7 +54,7 @@ static void Discord_RegisterW(const wchar_t *applicationId, const wchar_t *comma
 
 	LSTATUS result = RegSetKeyValueW(key, nullptr, nullptr, REG_SZ, protocolDescription, len * sizeof(wchar_t));
 
-	if (FAILED(result))
+	if (result != ERROR_SUCCESS)
 		fprintf(stderr, "Error writing description\n");
 
 	len = (DWORD)lstrlenW(protocolDescription) + 1;
@@ -63,19 +63,19 @@ static void Discord_RegisterW(const wchar_t *applicationId, const wchar_t *comma
 
 	result = RegSetKeyValueW(key, nullptr, L"URL Protocol", REG_SZ, &urlProtocol, sizeof(wchar_t));
 
-	if (FAILED(result))
+	if (result != ERROR_SUCCESS)
 		fprintf(stderr, "Error writing description\n");
 
 	result = RegSetKeyValueW(key, L"DefaultIcon", nullptr, REG_SZ, exeFilePath, (exeLen + 1) * sizeof(wchar_t));
 
-	if (FAILED(result))
+	if (result != ERROR_SUCCESS)
 		fprintf(stderr, "Error writing icon\n");
 
 	len = (DWORD)lstrlenW(openCommand) + 1;
 
 	result = RegSetKeyValueW(key, L"shell\\open\\command", nullptr, REG_SZ, openCommand, len * sizeof(wchar_t));
 
-	if (FAILED(result))
+	if (result != ERROR_SUCCESS)
 		fprintf(stderr, "Error writing command\n");
 
 	RegCloseKey(key);
@@ -124,6 +124,8 @@ void Discord_RegisterSteamGame(const char *applicationId, const char *steamId)
 	DWORD pathBytes = sizeof(steamPath);
 
 	status = RegQueryValueExW(key, L"SteamExe", nullptr, nullptr, (BYTE *)steamPath, &pathBytes);
+
+	steamPath[(sizeof(steamPath) / sizeof(wchar_t)) - 1] = L'\0';
 
 	RegCloseKey(key);
 

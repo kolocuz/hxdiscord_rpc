@@ -106,6 +106,14 @@ bool RpcConnection::Read(JsonDocument &message)
 
 		if (readFrame.length > 0)
 		{
+			if (readFrame.length >= sizeof(readFrame.message))
+			{
+				lastErrorCode = (int)ErrorCode::ReadCorrupt;
+				StringCopy(lastErrorMessage, "Frame too large");
+				Close();
+				return false;
+			}
+
 			didRead = connection->Read(readFrame.message, readFrame.length);
 
 			if (!didRead)

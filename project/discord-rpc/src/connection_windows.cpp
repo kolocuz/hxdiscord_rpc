@@ -106,13 +106,29 @@ bool BaseConnection::Read(void *data, size_t length)
 	{
 		if (bytesAvailable >= length)
 		{
-			DWORD bytesToRead = (DWORD)length;
-			DWORD bytesRead = 0;
+			DWORD totalRead = 0;
 
-			if (ReadFile(self->pipe, data, bytesToRead, &bytesRead, nullptr) == TRUE)
-				return true;
-			else
-				Close();
+			while (totalRead < (DWORD)length)
+			{
+				DWORD bytesRead = 0;
+				DWORD bytesToRead = (DWORD)length - totalRead;
+
+				if (ReadFile(self->pipe, (char *)data + totalRead, bytesToRead, &bytesRead, nullptr) != TRUE)
+				{
+					Close();
+					return false;
+				}
+
+				if (bytesRead == 0)
+				{
+					Close();
+					return false;
+				}
+
+				totalRead += bytesRead;
+			}
+
+			return true;
 		}
 	}
 	else
